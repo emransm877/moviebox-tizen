@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5 — Local candidate
+
+The Home carousel checks up to eight recent US and Hindi Indian movies and series. It excludes unavailable and CAM offers and hides when no eligible title is confirmed. The catalog below stays available. Higher unlocked playback options can return without interrupting the current video. Plain 14px captions are the default. Existing preferences and logo choices are retained.
+
 ## 0.9.3 - 2026-11-23
 
 - Add 20 themes, animated poster layouts, a consistent sidebar, compact Continue

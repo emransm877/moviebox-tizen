@@ -109,8 +109,35 @@
     this.loadCaptions(stream, options.subtitleEnabled !== false, options.language || 'en');
     this.reveal();
   };
+  Player.prototype.cancelAudioEdition = function(){
+    this.audioEpoch++;this.pendingAudioRestart=null;$('restart-audio').hidden=true;$('audio-select').disabled=false;
+    if(this.pendingSeekActions)delete this.pendingSeekActions['audio-commit'];
+  };
+  Player.prototype.refreshQualities = function (stream, epoch) {
+    clearTimeout(this.qualityTimer);
+    if (!stream.refreshQualities || this.streams.length !== 1) return;
+    var self = this;
+    function current() { return self.active && self.epoch === epoch && self.stream === stream; }
+    this.qualityTimer = setTimeout(function () {
+      if (!current()) return;
+      stream.refreshQualities().then(function (extra) {
+        if (!current() || !extra.length) return;
+        var duration = Number(stream.duration) || self.duration / 1000;
+        if (!(duration > 0)) return;
+        var compatible = matchingRuntime(extra,duration);
+        self.streams = compatible.concat(stream);
+        // Keep the actual selected stream, Auto label, focus and playback untouched.
+        var select = $('quality-select');
+        compatible.forEach(function (source) {
+          select.add(new Option(source.resolutions + 'p',String(source.resolutions)),select.options.length - 1);
+        });
+      }).catch(function () { /* The current source remains playable. */ });
+    },2500);
+  };
   Player.prototype.start = function (stream, position, paused) {
+    this.cancelAudioEdition();
     var self = this, epoch = ++this.epoch; this.resetSeek(); this.preparing = true; this.seekDiagnostics.epoch = epoch; this.seekDiagnostics.state = 'preparing'; this.stream = stream; this.completed = false; this.endNotified = false; this.position = Math.max(0,Math.round(Number(position) || 0)); this.duration = Math.max(0,Math.round(Number(stream.duration || 0) * 1000)); this.paused = !!paused; this.lastQualityChange = Date.now(); this.loading(true, 'Opening ' + stream.resolutions + 'p…');
+    this.refreshQualities(stream,epoch);
     $('quality-select').options[0].text = 'Auto · ' + stream.resolutions + 'p'; this.updatePlayButton();
     function prepared() {
       if (epoch !== self.epoch || !self.active) return;
@@ -179,34 +206,81 @@
     if (applyPreference && this.options.audioLanguage) { var preferred = this.audioTracks.find(function (track) { return track.code === languageCode(self.options.audioLanguage); }); if (preferred && (!currentTrack || Number(currentTrack.index) !== preferred.index)) this.selectEmbeddedTrack(preferred.index,false); }
   };
   Player.prototype.selectEmbeddedTrack = function (index, remember) { var track = this.audioTracks.find(function (record) { return record.index === Number(index); }); if (!track) return; try { if (this.native) this.av.setSelectTrack('AUDIO',Number(index)); else if (this.video.audioTracks) { for (var i = 0; i < this.video.audioTracks.length; i++) this.video.audioTracks[i].enabled = i === Number(index); } this.audioSelection = 'track:' + index; $('audio-select').value = this.audioSelection; this.options.audioLanguage = track.code; if (remember !== false && this.callbacks.onAudioPreference) this.callbacks.onAudioPreference({kind:'track',subjectId:String(this.subject.subjectId),code:track.code,label:track.label}); } catch (_) { $('audio-select').value = this.audioSelection; this.error('The TV could not select that embedded audio track.'); } };
+  // Episode identity and source timing are separate checks. Different numbering never silently maps same N.
+  function audioEpisodePlan(base,target,se,ep) {
+    function lists(data) { var result={}; (((data||{}).resource||{}).seasons||[]).forEach(function(r){result[Number(r.se)]=global.MovieBoxSeriesPolicy.numbers(r);});return result; }
+    var a=lists(base),b=lists(target),keys=Object.keys(b),source=a[Number(se)]||[],available=b[Number(se)]||[];
+    if(!keys.length||!keys.some(function(k){return b[k].length;}))throw new Error('Episode information for this language is unavailable. Keeping the current audio.');
+    if(available.indexOf(Number(ep))<0||!source.length||JSON.stringify(source)!==JSON.stringify(available))return 'choose_episode';
+    return 'same_episode';
+  }
+  function audioTimingPlan(streams,reference) {
+    streams=(streams||[]).filter(function(s){return !!s.url;});
+    if(!streams.length)throw new Error('No playable source is available for this language and episode.');
+    reference=Number(reference);var matched=[];
+    if(Number.isFinite(reference)&&reference>0)matched=streams.filter(function(s){var d=Number(s.duration);return Number.isFinite(d)&&d>0&&Math.abs(d-reference)<=runtimeTolerance(reference);});
+    if(matched.length)return {streams:matched,resume:true};
+    var maximum=Math.max.apply(null,streams.map(function(s){var d=Number(s.duration);return Number.isFinite(d)&&d>0?d:0;}));
+    return {streams:maximum?streams.filter(function(s){var d=Number(s.duration);return d>0&&Math.abs(d-maximum)<=runtimeTolerance(maximum);}):streams,resume:false};
+  }
   Player.prototype.selectAudio = function (value) {
-    var player = this; if (this.deferUntilSeek('audio',function () { player.selectAudio(value); })) return;
-    var self = this; if (value.indexOf('track:') === 0) { this.selectEmbeddedTrack(Number(value.slice(6))); return; }
-    var id = value.slice(8), variant = audioVariants(this.baseSubject).find(function (item) { return String(item.subjectId) === id; });
-    if (id === String(this.subject.subjectId)) { this.audioSelection = value; return; }
-    if (!variant) { $('audio-select').value = this.audioSelection; return; }
-    var request = ++this.audioEpoch, playbackEpoch = this.epoch, subject = audioSubject(this.baseSubject,variant); this.pendingAudioRestart = null; $('restart-audio').hidden = true; $('audio-select').disabled = true; $('stream-status').textContent = 'Preparing ' + languageLabel(variant) + ' audio…';
-    return this.api.playback(subject,Number(this.options.season || 0),Number(this.options.episode || 0)).then(function (streams) {
-      if (!self.active || request !== self.audioEpoch || playbackEpoch !== self.epoch) return;
-      try { streams = matchingRuntime(streams,Number(self.stream.duration) || self.duration / 1000); }
-      catch (error) { if (error.code === 'DIFFERENT_RUNTIME') { self.pendingAudioRestart = {subject:subject,streams:streams,variant:variant}; $('restart-audio').textContent = 'Restart in ' + languageLabel(variant); $('restart-audio').hidden = false; } throw error; }
-      var selected = chooseQuality(streams,self.preference,navigator.connection && navigator.connection.downlink), position = self.previewPosition(), paused = self.paused;
-      self.subject = subject; self.streams = streams; self.subtitleKey = String(subject.subjectId) + ':' + Number(self.options.season || 0) + ':' + Number(self.options.episode || 0); self.options.audioLanguage = subject._audio_code;
-      var captionLanguage = $('subtitle-select').value, captionsEnabled = captionLanguage !== 'off';
-      self.populateQualities(); self.start(selected,position,paused); self.loadCaptions(selected,captionsEnabled,captionLanguage === 'off' ? self.options.language || 'en' : captionLanguage);
-      if (self.callbacks.onAudioPreference) self.callbacks.onAudioPreference({kind:'edition',subjectId:id,code:subject._audio_code,label:subject._audio_language});
-    }).catch(function (error) { if (request === self.audioEpoch) { $('audio-select').value = self.audioSelection; self.error(error.message || 'This audio edition could not be loaded.'); } }).then(function () { if (request === self.audioEpoch) $('audio-select').disabled = false; });
+    // Register the latest language intent before waiting for a native seek callback.
+    this.cancelAudioEdition();
+    var player=this;if(this.deferUntilSeek('audio',function(){player.selectAudio(value);}))return;
+    if(value.indexOf('track:')===0){this.cancelAudioEdition();this.selectEmbeddedTrack(Number(value.slice(6)));return;}
+    var self=this,id=value.slice(8),variant=audioVariants(this.baseSubject).find(function(v){return String(v.subjectId)===id;});
+    if(id===String(this.subject.subjectId)){this.cancelAudioEdition();this.audioSelection=value;return;}
+    if(!variant){$('audio-select').value=this.audioSelection;return;}
+    var request=++this.audioEpoch,epoch=this.epoch,subject=audioSubject(this.baseSubject,variant),se=Number(this.options.season||0),ep=Number(this.options.episode||0);
+    this.pendingAudioRestart=null;$('restart-audio').hidden=true;$('audio-select').disabled=true;$('stream-status').textContent='Preparing '+languageLabel(variant)+' audio...';
+    function current(){return self.active&&request===self.audioEpoch&&epoch===self.epoch;}
+    function fail(error){if(current()){$('audio-select').value=self.audioSelection;self.error(error.message||'This audio could not be loaded.');}}
+    function resolve(chosenSe,chosenEp,data,explicit){
+      if(!current())return Promise.resolve();
+      return self.api.playback(subject,chosenSe,chosenEp).then(function(streams){
+        if(!current())return;
+        var plan=audioTimingPlan(streams,explicit?0:Number(self.stream.duration)||self.duration/1000);
+        var pending={subject:subject,streams:plan.streams,variant:variant,season:chosenSe,episode:chosenEp,detail:data,adopt:explicit,request:request,epoch:epoch};
+        if(explicit){self.commitAudioEdition(pending,true);return;}
+        if(!plan.resume){self.pendingAudioRestart=pending;$('restart-audio').textContent='Start '+languageLabel(variant)+' from beginning';$('restart-audio').hidden=false;if(global.MovieBoxInlineControls)global.MovieBoxInlineControls.openMore();$('audio-select').value=self.audioSelection;self.error('This language cannot keep the same position. Start from the beginning, or keep the current audio.');return;}
+        self.commitAudioEdition(pending,false);
+      }).catch(fail);
+    }
+    var details=Number(subject.subjectType)===2?Promise.all([this.api.detail(this.baseSubject),this.api.detail(subject)]):Promise.resolve([null,null]);
+    return details.then(function(values){
+      if(!current())return;
+      if(Number(subject.subjectType)===2&&audioEpisodePlan(values[0],values[1],se,ep)!=='same_episode'){
+        $('audio-select').value=self.audioSelection;
+        if(!self.callbacks.onChooseAudioEpisode)throw new Error('Choose an available episode in this language from its title page.');
+        self.callbacks.onChooseAudioEpisode(values[1],function(chosenSe,chosenEp){return resolve(chosenSe,chosenEp,values[1],true);},function(){if(current()){self.audioEpoch++;$('audio-select').disabled=false;}});
+        return;
+      }
+      return resolve(se,ep,values[1],false);
+    }).catch(fail).then(function(){if(current())$('audio-select').disabled=false;});
   };
-  Player.prototype.restartAudioEdition = function () {
-    var pending = this.pendingAudioRestart; if (!pending || !this.active) return;
-    if (this.callbacks.onProgress) this.callbacks.onProgress(this.position,this.duration);
-    this.audioEpoch++; this.pendingAudioRestart = null; $('restart-audio').hidden = true;
-    this.subject = pending.subject; this.streams = pending.streams; this.options.audioLanguage = pending.subject._audio_code;
-    this.subtitleKey = String(pending.subject.subjectId) + ':' + Number(this.options.season || 0) + ':' + Number(this.options.episode || 0);
-    var language = $('subtitle-select').value, selected = chooseQuality(this.streams,this.preference,navigator.connection && navigator.connection.downlink);
-    this.populateQualities(); this.start(selected,0,this.paused); this.loadCaptions(selected,language !== 'off',language === 'off' ? this.options.language || 'en' : language);
-    if (this.callbacks.onAudioPreference) this.callbacks.onAudioPreference({kind:'edition',subjectId:String(pending.subject.subjectId),code:pending.subject._audio_code,label:pending.subject._audio_language});
+  Player.prototype.commitAudioEdition = function(pending,restart){
+    if(!this.active||pending.request!==this.audioEpoch||pending.epoch!==this.epoch)return;
+    // A seek can start while metadata is loading or while the restart choice is open.
+    // Commit only after the native seek callback settles; never close AVPlay mid-seek.
+    if(this.native&&(this.seekInFlight||this.seekTarget!==null)){
+      var self=this;this.pendingSeekActions=this.pendingSeekActions||{};
+      this.pendingSeekActions['audio-commit']=function(){self.commitAudioEdition(pending,restart);};
+      if(!this.seekInFlight&&!this.preparing)this.flushSeek();
+      return;
+    }
+    if(this.callbacks.onProgress)this.callbacks.onProgress(this.position,this.duration);
+    var position=restart?0:this.previewPosition(),paused=this.paused,language=$('subtitle-select').value;
+    this.pendingAudioRestart=null;$('restart-audio').hidden=true;if(global.MovieBoxInlineControls)global.MovieBoxInlineControls.closeMore();
+    pending.subject=Object.assign({},(pending.detail||{}).subject||pending.subject,{_audio_base_id:pending.subject._audio_base_id,_audio_language:pending.subject._audio_language,_audio_code:pending.subject._audio_code});
+    this.subject=pending.subject;this.streams=pending.streams;this.options.season=pending.season;this.options.episode=pending.episode;
+    this.options.audioLanguage=pending.subject._audio_code;
+    if(pending.adopt){this.baseSubject=(pending.detail||{}).subject||pending.subject;this.key=String(this.baseSubject.subjectId)+':'+pending.season+':'+pending.episode;this.options.key=this.key;if(this.callbacks.onAudioEpisodeChosen)this.callbacks.onAudioEpisodeChosen(pending.detail,pending.season,pending.episode);}
+    this.subtitleKey=String(pending.subject.subjectId)+':'+pending.season+':'+pending.episode;
+    var selected=chooseQuality(this.streams,this.preference,navigator.connection&&navigator.connection.downlink);
+    this.populateQualities();this.start(selected,position,paused);this.loadCaptions(selected,language!=='off',language==='off'?this.options.language||'en':language);
+    if(this.callbacks.onAudioPreference)this.callbacks.onAudioPreference({kind:'edition',subjectId:String(pending.subject.subjectId),code:pending.subject._audio_code,label:pending.subject._audio_language,restartRequired:restart});
   };
+  Player.prototype.restartAudioEdition = function(){if(this.pendingAudioRestart)this.commitAudioEdition(this.pendingAudioRestart,true);};
   Player.prototype.previewPosition = function () { return this.seekTarget !== null ? this.seekTarget : this.seekInFlight ? this.seekInFlight.target : this.position; };
   Player.prototype.deferUntilSeek = function (name,action) { if (!this.native || !this.seekInFlight) return false; this.pendingSeekActions = this.pendingSeekActions || {}; this.pendingSeekActions[name] = action; return true; };
   Player.prototype.flushSeekActions = function () { if (this.seekInFlight || this.preparing || !this.active) return; var pending = this.pendingSeekActions || {}, names = Object.keys(pending); for (var i=0;i<names.length;i++) { var action=pending[names[i]]; delete pending[names[i]]; action(); if (this.seekInFlight || this.preparing || !this.active) break; } };
@@ -319,9 +393,9 @@
     return this.cache.get(key).then(function (cached) { if (epoch !== self.captionEpoch) return; if (cached) return cached; var caption = (self.captions || []).find(function (c) { return String(c.lan || c.id) === String(language); }); if (!caption || !caption.url) { return self.api.captions(self.subject,self.stream.id).then(function (data) { self.captions = data.captions || []; caption = self.captions.find(function (c) { return String(c.lan || c.id) === String(language); }); return download(caption); }); } return download(caption); }).then(function (record) { if (!record || epoch !== self.captionEpoch) return; self.cues = record.cues; self.renderCaption(); $('stream-status').textContent = record.caption.lanName + ' subtitles ready'; }).catch(function () { if (epoch === self.captionEpoch) $('stream-status').textContent = 'Could not load this subtitle language'; });
     function download(caption) { if (!caption || !caption.url) throw new Error('No subtitle URL'); return self.api.text(caption.url,caption.headers).then(function (text) { var cues = parseSubtitles(text); if (!cues.length) throw new Error('No readable subtitle cues'); var descriptor = {lan:caption.lan,lanName:caption.lanName || caption.lan}; var record = {key:key,language:language,caption:descriptor,captions:(self.captions || []).map(function (c) { return {lan:c.lan,lanName:c.lanName,id:c.id}; }),cues:cues,saved:Date.now()}; self.cache.put(record); return record; }); }
   };
-  Player.prototype.stop = function () { if (this.active && this.callbacks.onProgress) this.callbacks.onProgress(this.position,this.duration); this.active = false; this.pendingSeekActions = {}; this.epoch++; this.resetSeek(); this.preparing = false; this.captionEpoch++; clearTimeout(this.hideTimer); this.cues = []; $('subtitle-overlay').textContent = ''; try { if (this.native && this.av.getState() !== 'NONE') this.av.close(); else { this.video.pause(); this.video.removeAttribute('src'); this.video.load(); } } catch (_) {} this.page.hidden = true; if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {}); };
+  Player.prototype.stop = function () { clearTimeout(this.qualityTimer); this.cancelAudioEdition(); if (this.active && this.callbacks.onProgress) this.callbacks.onProgress(this.position,this.duration); this.active = false; this.pendingSeekActions = {}; this.epoch++; this.resetSeek(); this.preparing = false; this.captionEpoch++; clearTimeout(this.hideTimer); this.cues = []; $('subtitle-overlay').textContent = ''; try { if (this.native && this.av.getState() !== 'NONE') this.av.close(); else { this.video.pause(); this.video.removeAttribute('src'); this.video.load(); } } catch (_) {} this.page.hidden = true; if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {}); };
   Player.prototype.notifyEnded = function () { if (!this.active || this.endNotified) return; this.endNotified = true; this.completed = true; if (this.callbacks.onEnd) this.callbacks.onEnd(); };
-  Player.prototype.handleKey = function (key,event) { if (!this.active) return false; if (key === 'Back' || key === 'Escape' || (key === 'Backspace' && document.activeElement.tagName !== 'INPUT')) { if (this.callbacks.onBack) this.callbacks.onBack(); return true; } if (key === 'MediaPlayPause' || key === ' ') { this.toggle(); return true; } if (key === 'MediaPlay') { this.play(); return true; } if (key === 'MediaPause') { this.pause(); return true; } if (key === 'MediaStop') { if (this.callbacks.onBack) this.callbacks.onBack(); return true; } if (key === 'MediaRewind' || key === 'MediaFastForward') { this.skip(key === 'MediaRewind' ? -10000 : 10000); return true; } var hidden = this.page.classList.contains('controls-hidden'); if ((key === 'ArrowLeft' || key === 'ArrowRight') && (hidden || document.activeElement === $('seek-bar') || document.activeElement === this.page)) { this.skip(key === 'ArrowLeft' ? -10000 : 10000); $('seek-bar').focus(); return true; } if (key === 'Enter' && document.activeElement === $('seek-bar')) { this.flushSeek(); return true; } if (key === 'Enter' && (hidden || document.activeElement === this.page || document.activeElement === $('play-pause') || document.activeElement === this.video || document.activeElement === $('av-player'))) { if (event && event.repeat) return true; this.toggle(); $('play-pause').focus(); return true; } if (/^Arrow/.test(key) || key === 'Tab' || key === 'Enter') { this.reveal(); if (hidden) { $('play-pause').focus(); return true; } } return false; };
+  Player.prototype.handleKey = function (key,event) { if (!this.active) return false; if (key === 'Back' || key === 'Escape' || (key === 'Backspace' && document.activeElement.tagName !== 'INPUT')) { if (this.callbacks.onBack) this.callbacks.onBack(); return true; } if (key === 'MediaPlayPause' || key === ' ') { this.toggle(); return true; } if (key === 'MediaPlay') { this.play(); return true; } if (key === 'MediaPause') { this.pause(); return true; } if (key === 'MediaStop') { if (this.callbacks.onBack) this.callbacks.onBack(); return true; } if (key === 'MediaRewind' || key === 'MediaFastForward') { this.skip(key === 'MediaRewind' ? -10000 : 10000); return true; } var active=document.activeElement; if (active && active.closest && active.closest('#next-up,#episode-drawer,#player-more,#volume-popover') && (key==='Enter' || key==='Tab' || /^Arrow/.test(key))) return false; var hidden = this.page.classList.contains('controls-hidden'); if ((key === 'ArrowLeft' || key === 'ArrowRight') && (hidden || document.activeElement === $('seek-bar') || document.activeElement === this.page)) { this.skip(key === 'ArrowLeft' ? -10000 : 10000); $('seek-bar').focus(); return true; } if (key === 'Enter' && document.activeElement === $('seek-bar')) { this.flushSeek(); return true; } if (key === 'Enter' && (hidden || document.activeElement === this.page || document.activeElement === $('play-pause') || document.activeElement === this.video || document.activeElement === $('av-player'))) { if (event && event.repeat) return true; this.toggle(); $('play-pause').focus(); return true; } if (/^Arrow/.test(key) || key === 'Tab' || key === 'Enter') { this.reveal(); if (hidden) { $('play-pause').focus(); return true; } } return false; };
   global.MovieBoxPlayer = Player; global.MovieBoxSubtitles = {parse:parseSubtitles,Cache:SubtitleCache}; global.MovieBoxChooseQuality = chooseQuality;
-  global.MovieBoxAudio = {variants:audioVariants,label:languageLabel,subject:audioSubject,matchingRuntime:matchingRuntime,tolerance:runtimeTolerance};
+  global.MovieBoxAudio = {variants:audioVariants,label:languageLabel,subject:audioSubject,matchingRuntime:matchingRuntime,episodePlan:audioEpisodePlan,timingPlan:audioTimingPlan,tolerance:runtimeTolerance};
 })(window);

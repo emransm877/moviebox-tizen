@@ -6,3 +6,12 @@
 *.xml text eol=lf
 *.md text eol=lf
 *.png binary
+# Preserve the reviewed developer bundle bytes in every checkout.
+tools/Install-MovieBoxTV.ps1 -text whitespace=cr-at-eol
+docs/INSTALL-TV.md -text whitespace=cr-at-eol
+docs/BUNDLE-README.md -text whitespace=cr-at-eol
+THIRD_PARTY_NOTICES.md -text whitespace=cr-at-eol
+# UI hashes are shared with the Android TV frontend.
+app/** -text whitespace=cr-at-eol
+LICENSE text eol=lf
+tools/Install-MovieBoxTV.cmd text eol=lf

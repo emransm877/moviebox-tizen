@@ -1,5 +1,15 @@
 # MovieBox Samsung Tizen TV App
 
+## Source 0.9.5
+
+Samsung TV 0.9.5. The developer bundle includes the unsigned widget. Signing requires the original author profile and target TV authorization. Do not install an older version over a newer TV build.
+
+The Home carousel checks up to eight recent US and Hindi Indian movies and series. It excludes unavailable and CAM offers and hides when no eligible title is confirmed. The catalog below stays available. Higher unlocked playback options can return without interrupting the current video. Plain 14px captions are the default. Existing preferences and logo choices are retained.
+
+[Version notes](docs/releases/0.9.5.md) · [Local package checksums](docs/releases/SHA256SUMS-0.9.5.txt)
+
+Device installation, upgrades and playback remain unverified for this version. The existing download links below refer to the previous public version.
+
 [Shared MovieBox project hub](https://emransm877.github.io/moviebox-projects/) · [Samsung TV guide](https://emransm877.github.io/moviebox-projects/samsung-tv/)
 
 A small, independent Samsung Tizen client, installed on the TV as **MovieBox**.
@@ -7,14 +17,14 @@ The interface is designed for the Samsung remote and runs independently on the T
 Auto uses the TV's HTML video engine for MP4 with app-scoped media request headers;
 Samsung AVPlay remains selectable for alternate formats and embedded audio tracks.
 
-**Current version: 0.9.3.**
+**Historical hardware capture from version 0.9.3**
 
 ![MovieBox 0.9.3 home on Samsung U8000F with the 20-theme interface](docs/images/samsung-home-v0.9.3.png)
 
 *Actual Samsung U8000F/Tizen 10 capture of the 0.9.3 interface. This is the TV app,
 not a browser mockup; other TV models and future firmware remain unverified.*
 
-This version adds 20 selectable themes, compact 3D poster carousels, a consistent
+Version 0.9.3 introduced 20 selectable themes, compact 3D poster carousels, a consistent
 left sidebar, Continue watching cards and visual settings. Each poster opens its
 own title details; playback and library features remain available there.
 
@@ -27,7 +37,7 @@ See [hardware validation](docs/hardware-validation.md).
 
 ## Download and install
 
-[**Download TV install bundle**](https://github.com/emransm877/moviebox-tizen/releases/download/v0.9.3/MovieBox-TV-0.9.3-install-bundle.zip)
+[**Previously published 0.9.3 TV bundle**](https://github.com/emransm877/moviebox-tizen/releases/download/v0.9.3/MovieBox-TV-0.9.3-install-bundle.zip)
 
 This is a developer-install bundle: an unsigned WGT plus a Windows helper that
 signs and installs using your own Samsung TV certificate profile. Extract it,
@@ -80,7 +90,7 @@ python tools/package.py
 python tools/build_bundle.py
 ```
 
-The output is `dist/MovieBox-TV-0.9.3-unsigned.wgt` with a SHA-256 file. It is an
+The output is `dist/MovieBox-TV-0.9.5-unsigned.wgt` with a SHA-256 file. It is an
 unsigned build artifact, **not an installable signed release**. The package
 contains only the app's HTML/CSS/JavaScript and icons; it does not contain Python,
 an emulator, a browser engine, or the Android APK.
@@ -146,7 +156,7 @@ See `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md` and `SECURITY.md`.
 
 ## Themes and latest titles
 
-Choose from 20 persistent themes in visual Settings, including matching branding and poster motion. Home shows up to 100 distinct latest movie/TV picks; selecting a card opens its own details. Left/Right browses, OK selects, and automatic movement resumes after eight idle seconds. Visible carousel button rows and counters are removed. See [behavior and feature preservation](docs/THEMES_AND_SPOTLIGHT.md).
+Choose from 20 persistent themes in visual Settings, including matching branding and poster motion. Home shows up to eight checked picks; selecting a card opens its own details. Left/Right browses, OK selects, and automatic movement resumes after eight idle seconds. Visible carousel button rows and counters are removed. See [behavior and feature preservation](docs/THEMES_AND_SPOTLIGHT.md).
 
 ## Catalogue cache and Continue watching
 

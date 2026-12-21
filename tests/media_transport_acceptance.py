@@ -2,11 +2,11 @@
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-import json, threading
+import json, threading, os
 from playwright.sync_api import sync_playwright
 from ui_acceptance import ROOT, STUB, QuietHandler
-OUT=ROOT/'verification/media-transport';OUT.mkdir(parents=True,exist_ok=True)
-FIXTURE=ROOT.parent/'MovieBoxDesktop/verification/sintel-1080p.mp4'
+OUT=Path(os.environ.get('MOVIEBOX_MEDIA_QA_OUT',str(ROOT/'verification/media-transport')));OUT.mkdir(parents=True,exist_ok=True)
+FIXTURE=Path(os.environ.get('MOVIEBOX_MEDIA_FIXTURE',str(ROOT.parent/'MovieBoxDesktop/verification/sintel-1080p.mp4')))
 # CI downloads the same openly licensed Blender fixture when no local copy exists.
 if not FIXTURE.exists():
  from urllib.request import urlretrieve

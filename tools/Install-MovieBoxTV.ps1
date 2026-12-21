@@ -2,7 +2,7 @@ param(
     [string]$TvAddress = '',
     [string]$Profile = '',
     [string]$SdkRoot = '',
-    [string]$WidgetPath = (Join-Path $PSScriptRoot 'MovieBox-TV-0.9.3-unsigned.wgt')
+    [string]$WidgetPath = (Join-Path $PSScriptRoot 'MovieBox-TV-0.9.5-unsigned.wgt')
 )
 $ErrorActionPreference = 'Stop'
 
@@ -76,8 +76,8 @@ $sdb = Join-Path $SdkRoot 'tools\sdb.exe'
 $tizen = Join-Path $SdkRoot 'tools\ide\bin\tizen.bat'
 if (-not (Test-Path -LiteralPath $sdb) -or -not (Test-Path -LiteralPath $tizen)) { throw 'SDK tools are missing. Check -SdkRoot.' }
 if (-not (Test-Path -LiteralPath $WidgetPath)) { throw 'Place the unsigned MovieBox WGT beside this script, or pass -WidgetPath.' }
-$expectedHash = 'c1f59b2247154e68a18601a365d5a3ac55f79c08f58d0d73c5031bf8ffa4e6d6'
-if ((Get-FileHash -LiteralPath $WidgetPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) { throw 'The widget does not match the reviewed 0.9.3 build. Use the matching installation bundle.' }
+$expectedHash = '01b63f0931e906e312795028cc2373c19a37b48fda79e9d3e0c0d53b1f0c5ab1'
+if ((Get-FileHash -LiteralPath $WidgetPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) { throw 'The widget does not match the reviewed 0.9.5 build. Use the matching installation bundle.' }
 $tempBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
 $workDirectory = Join-Path $tempBase ('MovieBoxTV-' + [Guid]::NewGuid().ToString('N'))
 $appDirectory = Join-Path $workDirectory 'app'

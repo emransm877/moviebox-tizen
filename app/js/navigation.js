@@ -208,6 +208,9 @@
     }
     if (this.handler && this.handler(key, event)) { event.preventDefault(); return; }
     active = document.activeElement;
+    // Remote keyCode-only OK events have no browser button default action.
+    // Own activation here and cancel that default for normal Enter as well.
+    if (key === 'Enter' && active && active.tagName === 'BUTTON') { event.preventDefault(); if (!event.repeat && !active.disabled) active.click(); return; }
     if (key === 'Enter' && active && active.tagName === 'SELECT') { this.openPicker(active); event.preventDefault(); return; }
     if (active && active.tagName === 'INPUT' && /^(checkbox|radio)$/.test(active.type) && key === 'Enter') { active.click(); event.preventDefault(); return; }
     var editing = textInput || (active && active.tagName === 'INPUT' && active.type === 'range');

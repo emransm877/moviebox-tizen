@@ -59,9 +59,7 @@ If MovieBox is absent, reinstall with the existing author certificate and app ID
 Smart Hub or reset the TV as an automatic troubleshooting step. Reinstallation
 cannot restore local history or settings that the TV has already deleted.
 
-The same application was reinstalled and launched on the tested U8000F after its
-Tizen 10 upgrade. That observation does not establish why the previous app went
-missing. See [compatibility and recovery](COMPATIBILITY.md) for the tested scope.
+This local candidate has not been installed or tested on a TV.
 
 ## Verify after installation
 

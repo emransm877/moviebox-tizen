@@ -28,10 +28,7 @@ The original five theme IDs and palettes remain available.
 | Crimson Comet | Kinetic Fan |
 | Event Horizon | Grand Stage |
 
-Home combines available latest movies and TV shows, up to 100 unique hero picks.
-Repeated cover/language editions are collapsed only in this rotation; catalogue
-editions remain available. Fewer than 100 usable picks remain an honest smaller
-set. Only visible/neighbour artwork is prepared, with bounded image caches.
+The Home carousel checks up to eight recent US and Hindi Indian movies and series. It excludes unavailable and CAM offers and hides when no eligible title is confirmed. The catalog below stays available. Higher unlocked playback options can return without interrupting the current video. Plain 14px captions are the default. Existing preferences and logo choices are retained.
 
 Select a poster to open its exact title details. Watch, My list and series
 selection remain on Details. The hero itself has no visible action row, arrows,

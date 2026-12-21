@@ -101,30 +101,84 @@
       const pending=load();this.detailPending.set(key,pending);
       try{return clone(await pending);}finally{this.detailPending.delete(key);}
     }
-    async playback(subject,season,episode) {
+    async playback(subject,season,episode,offerOnly=false) {
+      if(offerOnly&&this.preview)return false;
       if(this.preview)return this.proxy('playback',[subject,season||0,episode||0]);
       await this.warm();if(Number(subject.subjectType)===1)season=episode=0;
       if(Number(subject.subjectType)===2 && !(season>0 && episode>0))throw new Error('Choose a season and episode.');
       const fetchQuality=resolution=>this.native('/subject-api/resource',{host:NATIVE,subjectId:subject.subjectId,page:1,perPage:20,all:0,startPosition:1,endPosition:1,pagerMode:season>0?2:0,resolution:resolution,se:season||0,epFrom:episode||0,epTo:episode||0});
       const first=await fetchQuality(1080), found=new Map(), locked=new Set(), allowed=new Set();
-      (first.collectionResolutions||[]).forEach(r=>{if(Number(r.requireMemberType))locked.add(Number(r.resolution));else if(Number(r.resolution)<=2160)allowed.add(Number(r.resolution));});
-      const collect=batch=>(batch.list||[]).forEach(item=>{
-        const quality=Number(item.resolution||batch.resolution||0),duration=Number(item.duration||0),size=Number(item.size||0);
-        if(season>0&&(Number(item.se)!==Number(season)||Number(item.ep)!==Number(episode)))return;
-        if(!item.resourceLink||item.requireMemberType&&Number(item.requireMemberType)||item.vipLocked||!quality||quality>2160||locked.has(quality))return;
-        if(duration>0 && size>0 && size<3145728)return;
-        const stream={url:item.resourceLink,resolutions:quality,duration:duration,size:size,id:String(item.resourceId||''),
-          headers:{'User-Agent':this.streamUserAgent},season:Number(item.se||0),episode:Number(item.ep||0)};
-        if(!found.has(quality)||size>found.get(quality).size)found.set(quality,stream);
-        this.captionCache.set(subject.subjectId+':'+stream.id,item.extCaptions||[]);
-        this.captionTimes.set(subject.subjectId+':'+stream.id,Date.now());
-        this.resourceContext.set(subject.subjectId+':'+stream.id,{season:stream.season,episode:stream.episode,
-          encodedEpisode:Number(item.episode || item.ep || 0),duration:duration});
-      });
+      const restricted=row=>Number(row.requireMemberType||0)!==0||!!row.vipLocked||!!row.vip_locked||!!row.limited;
+      function httpsMedia(value){
+        if(typeof value!=='string'||/\s/.test(value))return false;
+        try{
+          const url=new URL(value);
+          return url.protocol==='https:'&&!!url.hostname&&!url.username&&!url.password&&url.pathname!=='/';
+        }catch(_){return false;}
+      }
+      let refused=false;
+      const collect=(batch,recovery=false)=>{
+        if(restricted(batch)){refused=true;return;}
+        // A denial in any response takes precedence over missing flags elsewhere.
+        (batch.collectionResolutions||[]).forEach(row=>{
+          const q=Number(row.resolution);
+          if(restricted(row))locked.add(q);
+          else if(batch===first&&Number.isInteger(q)&&q>0&&q<=2160)allowed.add(q);
+        });
+        (batch.list||[]).forEach(row=>{
+          if(restricted(row))locked.add(Number(row.resolution||batch.resolution));
+        });
+        locked.forEach(q=>found.delete(q));
+        (batch.list||[]).forEach(item=>{
+          const quality=Number(item.resolution||batch.resolution||0),duration=Number(item.duration||0),size=Number(item.size||0);
+          if(season>0&&(Number(item.se)!==Number(season)||Number(item.ep)!==Number(episode)))return;
+          if(!item.resourceLink||restricted(item)||!Number.isInteger(quality)||quality<=0||quality>2160||locked.has(quality))return;
+          if(recovery&&!httpsMedia(item.resourceLink))return;
+          if(recovery&&(quality<=480||(allowed.size&&!allowed.has(quality))))return;
+          if(offerOnly){
+            // Every selectable row must be usable, including same-resolution alternatives.
+            if(!httpsMedia(item.resourceLink)||!root.MovieBoxCarousel.validOffer(batch,item,size,duration))refused=true;
+            else found.set(quality,true);
+            return;
+          }
+          if(duration>0 && size>0 && size<3145728)return;
+          const stream={url:item.resourceLink,resolutions:quality,duration:duration,size:size,id:String(item.resourceId||''),
+            headers:{'User-Agent':this.streamUserAgent},season:Number(item.se||0),episode:Number(item.ep||0)};
+          if(!found.has(quality)||size>found.get(quality).size)found.set(quality,stream);
+          this.captionCache.set(subject.subjectId+':'+stream.id,item.extCaptions||[]);
+          this.captionTimes.set(subject.subjectId+':'+stream.id,Date.now());
+          this.resourceContext.set(subject.subjectId+':'+stream.id,{season:stream.season,episode:stream.episode,
+            encodedEpisode:Number(item.episode || item.ep || 0),duration:duration});
+        });
+      };
       collect(first);
-      await Promise.all(Array.from(allowed).filter(r=>r>0&&r!==1080&&!found.has(r)).map(r=>fetchQuality(r).then(collect).catch(()=>{})));
-      const streams=Array.from(found.values()).sort((a,b)=>b.resolutions-a.resolutions);
-      if(!streams.length)throw new Error('No playable unlocked stream is available.');return streams;
+      if(offerOnly)return !refused&&found.size>0;
+      if(refused)throw new Error('No playable unlocked stream is available.');
+      let retryable=true;
+      const lookup=async(q,recovery)=>{
+        try{collect(await fetchQuality(q),recovery);}
+        catch(error){
+          // Never repeat a service refusal, access error or rate limit.
+          if(!/timed? ?out|network|cannot reach|check your connection|Service HTTP (408|500|502|503|504)$/i.test(error.message))retryable=false;
+        }
+      };
+      const missing=()=>Array.from(allowed).filter(q=>!locked.has(q)&&!found.has(q));
+      await Promise.all(missing().filter(q=>q!==1080).map(q=>lookup(q,false)));
+      const sorted=()=>Array.from(found.values()).sort((a,b)=>b.resolutions-a.resolutions);
+      const streams=sorted();
+      if(!streams.length)throw new Error('No playable unlocked stream is available.');
+      const retry=missing().filter(q=>q>480).sort((a,b)=>b-a).slice(0,3);
+      // Missing metadata permits one repeat of the original normal request only.
+      if(!allowed.size)retry.push(1080);
+      if(!refused&&!locked.size&&retryable&&retry.length&&streams.length===1&&streams[0].resolutions===480){
+        // Share one delayed refresh across repeated opens of this cached source.
+        let pending;
+        Object.defineProperty(streams[0],'refreshQualities',{value:()=>{
+          if(!pending)pending=Promise.all(retry.map(q=>lookup(q,true))).then(()=>sorted().filter(s=>s.resolutions>480));
+          return pending;
+        }});
+      }
+      return streams;
     }
     async captions(subject,id,options) {
       if(this.preview)return this.proxy('captions',[subject,id]);const cached=this.captionCache.get(subject.subjectId+':'+id);

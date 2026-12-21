@@ -151,3 +151,17 @@ select:not(.player-icon-select){appearance:none;-webkit-appearance:none;padding:
 .player-episode-list>button.active::after{content:none;display:none}
 .episode-drawer button:focus-visible,.episode-drawer select:focus-visible{outline:2px solid var(--dock-accent)!important;outline-offset:2px;background-color:rgba(220,224,255,.12);transform:none;box-shadow:none}
 .episode-drawer .episode-dock-footer{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:8px;padding-top:12px;border-top:1px solid rgba(185,195,255,.13);font-size:13px;line-height:1.4;color:var(--dock-muted)}
+
+/* Shared catalogue row: keep controls together; scroll locally on narrow TV layouts. */
+.catalogue-filters{display:flex;align-items:flex-start;gap:16px;overflow-x:auto}
+.catalogue-filter-fields{flex:0 0 auto;overflow:visible;padding-bottom:0}
+.catalogue-filter-actions{flex:0 0 auto;flex-wrap:nowrap;align-items:center;margin-top:24px;gap:12px}
+#catalogue-status{position:absolute;left:18px;bottom:4px;font-size:13px;white-space:nowrap}
+.catalogue-filters{position:relative;padding-bottom:28px}
+
+/* Interface identity uses transparent vectors without stretching tall brand slots. */
+.brand img,:root[data-theme][data-layout] .brand img{object-fit:contain;object-position:center;flex-shrink:0}
+.hero-poster .hero-poster-placeholder{position:relative}
+.hero-poster .hero-poster-placeholder::before{content:"";position:absolute;inset:14px;background-image:var(--interface-logo-image);background-position:center;background-size:contain;background-repeat:no-repeat;opacity:.12;pointer-events:none}
+
+#interface-logo-hint{font-size:14px;color:var(--muted)}
